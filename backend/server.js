@@ -1,13 +1,14 @@
 import express from "express";
 import cors from "cors";
 import { ErrorHandler } from "./middlewares/Errorhandler.js";
+import PatientRoute from "./routes/patient.route.js";
 
 const app = express();
 
 app.use(express.json());
 
 app.use(cors({
-  origin: ["http://localhost:5173"],
+  origin: ["http://localhost:5173", "http://localhost:3000"],
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
 }));
@@ -15,6 +16,8 @@ app.use(cors({
 app.get("/", (req, res) => {
   res.json({ message: "API is running" });
 });
+
+app.use("/api/v1/patient", PatientRoute);
 
 app.use(ErrorHandler);
 
