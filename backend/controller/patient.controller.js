@@ -1,7 +1,27 @@
 import { prisma } from "../lib/prisma.js";
 import bcrypt from "bcrypt";
+import jwt from "jsonwebtoken";
 import { ErrorHandler } from "../middlewares/Errorhandler.js";
 import { normalizePhone } from "../utils/phone.js";
+import { generateAccessToken, generateRefreshToken } from "../utils/generateToken.js";
+
+const refreshCookieOptions = {
+    httpOnly: true,
+    secure: true,
+    sameSite: "strict",
+};
+
+const patientDetails = (patient) => ({
+    id: patient.id,
+    firstName: patient.firstName,
+    lastName: patient.lastName,
+    email: patient.email,
+    phone: patient.phone,
+});
+
+const clearRefreshCookie = (res) => {
+    res.clearCookie("refreshtoken", refreshCookieOptions);
+};
 
 export const PatientRegister = async (req, res) => {
     try {
@@ -89,13 +109,23 @@ export const PatientLogin = async (req, res) => {
             });
         }
 
+        const accessToken = generateAccessToken(
+            patient.id,
+            `${patient.firstName} ${patient.lastName}`,
+            patient.email
+        );
+        const refreshToken = generateRefreshToken(patient.id);
+
+        res.cookie("refreshtoken", refreshToken, {
+            ...refreshCookieOptions,
+            expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        });
+
         return res.status(200).json({
             success: true,
             message: "Patient logged in successfully",
-            firstName: patient.firstName,
-            lastName: patient.lastName,
-            email: patient.email,
-            phone: patient.phone,
+            accessToken: accessToken,
+            data: patientDetails(patient),
         });
 
 
@@ -103,6 +133,70 @@ export const PatientLogin = async (req, res) => {
         return ErrorHandler(error, req, res);
     }
     
+};
+
+export const verifyRefreshToken = async (req, res) => {
+    try {
+        const token = req.cookies?.refreshtoken;
+        if (!token) {
+            clearRefreshCookie(res);
+            return res.status(401).json({
+                success: false,
+                message: "Unauthorized",
+            });
+        }
+
+        const decode = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
+        const id = decode.id;
+
+        if (!id) {
+            clearRefreshCookie(res);
+            return res.status(401).json({
+                success: false,
+                message: "Unauthorized",
+            });
+        }
+
+        const patient = await prisma.patient.findUnique({
+            where: {
+                id: id,
+            },
+        });
+
+        if (!patient) {
+            clearRefreshCookie(res);
+            return res.status(401).json({
+                success: false,
+                message: "Unauthorized",
+            });
+        }
+
+        const accessToken = generateAccessToken(
+            patient.id,
+            `${patient.firstName} ${patient.lastName}`,
+            patient.email
+        );
+
+        return res.status(200).json({
+            success: true,
+            accessToken: accessToken,
+            data: patientDetails(patient),
+        });
+    } catch (error) {
+        clearRefreshCookie(res);
+        return res.status(401).json({
+            success: false,
+            message: "Unauthorized",
+        });
+    }
+};
+
+export const PatientLogout = async (req, res) => {
+    clearRefreshCookie(res);
+    return res.status(200).json({
+        success: true,
+        message: "Logout successfully",
+    });
 };
 
 
