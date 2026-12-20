@@ -2,20 +2,16 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { CalendarCheck, Check, FlaskConical, Languages, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
-import { Alert, Button, Card, Field, Input, Select, btnClass } from "@/components/kit";
+import { CalendarCheck, FlaskConical, Languages, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
+import { Alert, Button, Card, Field, Input, btnClass } from "@/components/kit";
 import { SiteHeader } from "@/components/layout";
-import { ContactInput, OtpStep, parseContact } from "@/components/otp";
-import { LANGS, useT } from "@/i18n";
-import { api, errorText } from "@/lib/api";
+import { useT } from "@/i18n";
 import { homeFor, useAuth } from "@/lib/auth";
-import { cn } from "@/lib/utils";
-import { registerSchema } from "@/lib/validation";
-import { getSupabase } from "@/integrations/supabase/client";
+import { patientLogin, patientRegister } from "@/lib/backend";
+import { patientRegisterSchema } from "@/lib/validation";
 
 const safeNext = (n) => (n && n.startsWith("/") && !n.startsWith("//") ? n : null);
 
@@ -24,7 +20,6 @@ export default function RegisterClient() {
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const { user, roles, loading } = useAuth();
-  const [step, setStep] = useState("details");
 
   const benefits = [
     [CalendarCheck, t("register.b1")],
@@ -57,7 +52,7 @@ export default function RegisterClient() {
 
         <div className="mx-auto w-full max-w-md lg:col-start-2 lg:max-w-none">
           <Card className="p-6 sm:p-8">
-            {loading ? null : user && step === "details" ? (
+            {loading ? null : user ? (
               <div className="space-y-4 text-center">
                 <h1 className="text-2xl font-bold">{t("login.signedIn")}</h1>
                 <Link href={homeFor(roles)} className={btnClass("primary", "w-full")}>{t("login.goDashboard")}</Link>
@@ -66,10 +61,9 @@ export default function RegisterClient() {
               <div className="space-y-6">
                 <div className="text-center">
                   <h1 className="text-2xl font-bold">{t("register.title")}</h1>
-                  <p className="mt-1 text-muted-foreground">{t("register.sub")}</p>
+                  <p className="mt-1 text-muted-foreground">{t("register.patientSub")}</p>
                 </div>
-                <Steps current={step === "details" ? 1 : 2} />
-                <RegisterFlow next={next} onStep={setStep} />
+                <RegisterFlow next={next} />
               </div>
             )}
           </Card>
@@ -85,117 +79,62 @@ export default function RegisterClient() {
   );
 }
 
-function Steps({ current }) {
-  const { t } = useT();
-  const items = [t("register.stepDetails"), t("register.stepVerify")];
-  return (
-    <ol className="flex items-center gap-3 text-sm" aria-label={t("register.progress")}>
-      {items.map((label, i) => {
-        const n = i + 1;
-        const done = n < current;
-        const active = n === current;
-        return (
-          <li key={label} className="flex flex-1 items-center gap-2" aria-current={active ? "step" : undefined}>
-            <span
-              className={cn(
-                "grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold",
-                done || active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
-              )}
-            >
-              {done ? <Check className="size-4" aria-hidden /> : n}
-            </span>
-            <span className={cn("font-semibold", active ? "text-foreground" : "text-muted-foreground")}>{label}</span>
-            {n < items.length && <span className="h-px flex-1 bg-border" aria-hidden />}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-function RegisterFlow({ next, onStep }) {
-  const { t, lang, setLang } = useT();
+function RegisterFlow({ next }) {
+  const { t, lang } = useT();
   const router = useRouter();
-  const { refresh } = useAuth();
-  const [raw, setRaw] = useState({ type: "phone", value: "" });
-  const [contact, setContact] = useState(null);
-  const [details, setDetails] = useState(null);
-  const [contactErr, setContactErr] = useState();
-  const [formErr, setFormErr] = useState();
-  const [devCode, setDevCode] = useState();
+  const { signInPatient } = useAuth();
   const {
     register,
     handleSubmit,
+    setError,
     formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(registerSchema), defaultValues: { fullName: "", language: lang, agree: false } });
+  } = useForm({
+    resolver: zodResolver(patientRegisterSchema),
+    defaultValues: { firstName: "", lastName: "", email: "", phone: "", password: "", agree: false },
+  });
 
-  const send = (c) => api("/api/auth/otp/request", { body: { contact: c } });
-
-  const onSubmit = (e) => {
-    const r = parseContact(raw);
-    setContactErr(r.error ? t(r.error) : undefined);
-    setFormErr(undefined);
-    return handleSubmit(async (v) => {
-      if (r.error) return;
-      try {
-        const res = await send(r.contact);
-        setContact(r.contact);
-        setDetails(v);
-        setDevCode(res.devCode);
-        onStep("verify");
-      } catch (err) {
-        setFormErr(errorText(t, err));
-      }
-    })(e);
-  };
-
-  const onVerify = async (code) => {
-    const { tokenHash } = await api("/api/auth/otp/verify", { body: { contact, code, language: details.language } });
-    const sb = getSupabase();
-    const { data, error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type: "email" });
-    if (error) throw error;
-    const uid = data.user.id;
-    const { data: existing } = await sb.from("profiles").select("full_name").eq("id", uid).maybeSingle();
-    if (existing?.full_name) {
-      toast.info(t("register.exists"));
-    } else {
-      await sb.from("profiles").update({ full_name: details.fullName, language: details.language }).eq("id", uid);
-      toast.success(t("register.welcome", { name: details.fullName }));
+  const onSubmit = async (v) => {
+    try {
+      const res = await patientRegister({
+        firstName: v.firstName,
+        lastName: v.lastName,
+        email: v.email,
+        phone: v.phone,
+        password: v.password,
+      });
+      await patientLogin({ phone: v.phone, password: v.password });
+      signInPatient({
+        phone: res.phone || v.phone,
+        email: res.email || v.email,
+        fullName: [res.firstName || v.firstName, res.lastName || v.lastName].join(" "),
+        language: lang,
+      });
+      toast.success(t("register.welcome", { name: v.firstName }));
+      router.replace(next ?? "/dashboard");
+      router.refresh();
+    } catch (err) {
+      setError("root", { message: err.message || t("common.errorGeneric") });
     }
-    setLang(details.language);
-    await refresh(data.user);
-    const { data: r } = await sb.from("user_roles").select("role").eq("user_id", uid);
-    router.replace(next ?? homeFor((r ?? []).map((x) => x.role)));
-    router.refresh();
   };
-
-  if (contact)
-    return (
-      <OtpStep
-        contact={contact}
-        devCode={devCode}
-        verifyLabel={t("register.verifyBtn")}
-        onChangeContact={() => {
-          setContact(null);
-          onStep("details");
-        }}
-        onVerify={onVerify}
-        onResend={() => send(contact)}
-      />
-    );
 
   return (
-    <form className="space-y-5" noValidate onSubmit={onSubmit}>
-      <Field id="reg-name" label={t("register.fullName")} error={errors.fullName && t(errors.fullName.message)}>
-        <Input id="reg-name" autoComplete="name" placeholder={t("register.namePlaceholder")} invalid={!!errors.fullName} {...register("fullName")} />
+    <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="reg-first" label={t("register.firstName")} error={errors.firstName && t(errors.firstName.message)}>
+          <Input id="reg-first" autoComplete="given-name" invalid={!!errors.firstName} {...register("firstName")} />
+        </Field>
+        <Field id="reg-last" label={t("register.lastName")} error={errors.lastName && t(errors.lastName.message)}>
+          <Input id="reg-last" autoComplete="family-name" invalid={!!errors.lastName} {...register("lastName")} />
+        </Field>
+      </div>
+      <Field id="reg-email" label={t("login.email")} error={errors.email && t(errors.email.message)}>
+        <Input id="reg-email" type="email" autoComplete="email" invalid={!!errors.email} {...register("email")} />
       </Field>
-      <ContactInput idPrefix="reg" contact={raw} setContact={setRaw} error={contactErr} />
-      <Field id="reg-lang" label={t("register.language")}>
-        <Select id="reg-lang" {...register("language")}>
-          {LANGS.map((l) => (
-            <option key={l.code} value={l.code}>{l.label}</option>
-          ))}
-        </Select>
+      <Field id="reg-phone" label={t("login.mobile")} error={errors.phone && t(errors.phone.message)}>
+        <Input id="reg-phone" type="tel" autoComplete="tel" placeholder="077 123 4567" invalid={!!errors.phone} {...register("phone")} />
+      </Field>
+      <Field id="reg-password" label={t("login.password")} error={errors.password && t(errors.password.message)}>
+        <Input id="reg-password" type="password" autoComplete="new-password" invalid={!!errors.password} {...register("password")} />
       </Field>
       <div>
         <label className="flex items-start gap-3 text-sm">
@@ -209,7 +148,7 @@ function RegisterFlow({ next, onStep }) {
         </label>
         {errors.agree && <p role="alert" className="mt-1.5 text-sm font-medium text-destructive">{t(errors.agree.message)}</p>}
       </div>
-      {formErr && <Alert tone="error">{formErr}</Alert>}
+      {errors.root && <Alert tone="error">{errors.root.message}</Alert>}
       <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>
         <UserPlus className="size-4" aria-hidden />
         {t("register.createBtn")}

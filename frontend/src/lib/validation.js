@@ -119,6 +119,20 @@ export const staffLoginSchema = z.object({
   password: z.string().min(8, "validation.password").max(72, "validation.password"),
 });
 
+export const patientLoginSchema = z.object({
+  phone: phoneSchema,
+  password: z.string().min(1, "validation.required").max(72, "validation.password"),
+});
+
+export const patientRegisterSchema = z.object({
+  firstName: nameSchema,
+  lastName: nameSchema,
+  email: emailSchema,
+  phone: phoneSchema,
+  password: z.string().min(6, "validation.passwordShort").max(72, "validation.password"),
+  agree: z.boolean().refine((v) => v, "validation.agree"),
+});
+
 export const staffAccountSchema = z.object({
   fullName: nameSchema,
   email: emailSchema,

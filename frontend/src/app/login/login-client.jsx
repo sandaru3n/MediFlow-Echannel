@@ -12,10 +12,11 @@ import { ContactInput, OtpStep, parseContact } from "@/components/otp";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/i18n";
 import { api, errorText } from "@/lib/api";
-import { homeFor } from "@/lib/auth";
+import { homeFor, useAuth } from "@/lib/auth";
 import { fmtDate } from "@/lib/utils";
-import { invoiceSchema, staffLoginSchema } from "@/lib/validation";
+import { invoiceSchema, patientLoginSchema, staffLoginSchema } from "@/lib/validation";
 import { getSupabase } from "@/integrations/supabase/client";
+import { patientLogin } from "@/lib/backend";
 
 /** Only allow same-site relative redirects. */
 const safeNext = (n) => (n && n.startsWith("/") && !n.startsWith("//") ? n : null);
@@ -130,13 +131,48 @@ function OtpLogin({ next, allowPhone = true, idPrefix, staff = false }) {
 
 function PatientFlow({ next }) {
   const { t } = useT();
+  const router = useRouter();
+  const { signInPatient } = useAuth();
+  const [formErr, setFormErr] = useState();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm({ resolver: zodResolver(patientLoginSchema), defaultValues: { phone: "", password: "" } });
+
+  const onSubmit = async (v) => {
+    setFormErr(undefined);
+    try {
+      const res = await patientLogin({ phone: v.phone, password: v.password });
+      signInPatient({
+        phone: res.phone || v.phone,
+        email: res.email,
+        fullName: [res.firstName, res.lastName].filter(Boolean).join(" ") || v.phone,
+        language: "en",
+      });
+      router.replace(next ?? "/dashboard");
+      router.refresh();
+    } catch (err) {
+      setFormErr(err.message || t("common.errorGeneric"));
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="text-center">
         <h1 className="text-2xl font-bold">{t("login.welcome")}</h1>
-        <p className="mt-1 text-muted-foreground">{t("login.sub")}</p>
+        <p className="mt-1 text-muted-foreground">{t("login.patientSub")}</p>
       </div>
-      <OtpLogin next={next} idPrefix="patient" />
+      <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
+        <Field id="patient-phone" label={t("login.mobile")} error={errors.phone && t(errors.phone.message)}>
+          <Input id="patient-phone" type="tel" autoComplete="tel" placeholder="077 123 4567" invalid={!!errors.phone} {...register("phone")} />
+        </Field>
+        <Field id="patient-password" label={t("login.password")} error={errors.password && t(errors.password.message)}>
+          <Input id="patient-password" type="password" autoComplete="current-password" invalid={!!errors.password} {...register("password")} />
+        </Field>
+        {formErr && <Alert tone="error">{formErr}</Alert>}
+        <Button type="submit" size="lg" className="w-full" loading={isSubmitting}>{t("login.signInBtn")}</Button>
+      </form>
       <p className="flex flex-wrap items-center justify-center gap-1.5 text-sm text-muted-foreground">
         <ShieldCheck className="size-4 text-secondary" aria-hidden />
         {t("login.noAccount")}

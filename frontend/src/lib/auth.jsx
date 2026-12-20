@@ -3,8 +3,25 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
+import { clearPatientSession, getPatientSession, setPatientSession } from "@/lib/patient-session";
 
 const AuthContext = createContext({ user: null, roles: [], profile: null, loading: true });
+
+const patientUser = (session) => ({
+  id: session.phone,
+  phone: session.phone,
+  email: session.email ?? undefined,
+  app_metadata: {},
+  user_metadata: { full_name: session.fullName },
+});
+
+const patientProfile = (session) => ({
+  id: session.phone,
+  full_name: session.fullName,
+  phone: session.phone,
+  email: session.email ?? null,
+  language: session.language ?? "en",
+});
 
 export function AuthProvider({ children }) {
   const qc = useQueryClient();
@@ -12,6 +29,13 @@ export function AuthProvider({ children }) {
   const [roles, setRoles] = useState([]);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const applyPatient = useCallback((session) => {
+    setPatientSession(session);
+    setUser(patientUser(session));
+    setRoles(["patient"]);
+    setProfile(patientProfile(session));
+  }, []);
 
   const loadExtras = useCallback(async (u) => {
     if (!u) {
@@ -29,6 +53,15 @@ export function AuthProvider({ children }) {
   }, []);
 
   useEffect(() => {
+    const session = getPatientSession();
+    if (session?.phone) {
+      queueMicrotask(() => {
+        applyPatient(session);
+        setLoading(false);
+      });
+      return;
+    }
+
     const sb = getSupabase();
     let active = true;
     sb.auth.getUser().then(async ({ data }) => {
@@ -37,8 +70,9 @@ export function AuthProvider({ children }) {
       await loadExtras(data.user ?? null);
       if (active) setLoading(false);
     });
-    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
-      const u = session?.user ?? null;
+    const { data: sub } = sb.auth.onAuthStateChange((event, next) => {
+      if (getPatientSession()?.phone) return;
+      const u = next?.user ?? null;
       setUser(u);
       if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
         setTimeout(() => loadExtras(u).finally(() => setLoading(false)), 0);
@@ -49,9 +83,10 @@ export function AuthProvider({ children }) {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [loadExtras, qc]);
+  }, [applyPatient, loadExtras, qc]);
 
   const signOut = useCallback(async () => {
+    clearPatientSession();
     await getSupabase().auth.signOut();
     qc.clear();
     window.location.assign("/");
@@ -66,8 +101,9 @@ export function AuthProvider({ children }) {
       signOut,
       hasRole: (r) => roles.includes(r),
       refresh: (u = user) => loadExtras(u),
+      signInPatient: applyPatient,
     }),
-    [user, roles, profile, loading, signOut, loadExtras],
+    [user, roles, profile, loading, signOut, loadExtras, applyPatient],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

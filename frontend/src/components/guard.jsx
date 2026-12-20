@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { ShieldAlert } from "lucide-react";
 import { useT } from "@/i18n";
 import { useAuth } from "@/lib/auth";
+import { getPatientSession } from "@/lib/patient-session";
 import { USERS } from "@/lib/demo/seed";
 import { getSupabase, isDemoMode } from "@/integrations/supabase/client";
 import { Card, Spinner, btnClass } from "./kit";
@@ -15,7 +16,8 @@ import { Card, Spinner, btnClass } from "./kit";
  * without the needed role are switched to the matching sample account.
  */
 export function RequireRole({ role, children }) {
-  if (isDemoMode()) return <DemoAccess role={role ?? "patient"}>{children}</DemoAccess>;
+  if (!role) return <PatientAccess>{children}</PatientAccess>;
+  if (isDemoMode()) return <DemoAccess role={role}>{children}</DemoAccess>;
   return <Gated role={role}>{children}</Gated>;
 }
 
@@ -27,6 +29,19 @@ function DemoAccess({ role, children }) {
     if (!loading && !ready) getSupabase().auth.signInAsDemo(USERS[role]);
   }, [loading, ready, role]);
   if (!ready) return <Spinner label={t("common.loading")} />;
+  return children;
+}
+
+function PatientAccess({ children }) {
+  const { t } = useT();
+  const { user, roles, loading } = useAuth();
+  if (loading) return <Spinner label={t("common.loading")} />;
+  if (!user || !roles.includes("patient") || !getPatientSession()?.phone)
+    return (
+      <Gate title={t("dash.signInNeeded")}>
+        <Link href="/login" className={btnClass("primary")}>{t("common.signIn")}</Link>
+      </Gate>
+    );
   return children;
 }
 
