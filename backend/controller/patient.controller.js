@@ -1,47 +1,14 @@
 import { prisma } from "../lib/prisma.js";
 import bcrypt from "bcrypt";
+import { ErrorHandler } from "../middlewares/Errorhandler.js";
 
 export const PatientRegister = async (req, res) => {
     try {
         const { firstName, lastName, email, phone, password } = req.body;
 
-        if (
-            typeof firstName !== "string" ||
-            typeof lastName !== "string" ||
-            typeof email !== "string" ||
-            typeof phone !== "string" ||
-            typeof password !== "string"
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "invalid type",
-            })
-        }
-
-        if (!firstName.trim() || !lastName.trim() || !email.trim() || !phone.trim() || !password.trim()) {
-            return res.status(400).json({
-                success: false,
-                message: "All fields are required",
-            })
-        }
-
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid email format",
-            })
-        }
-
-        if (password.length < 6) {
-            return res.status(400).json({
-                success: false,
-                message: "Password must be at least 6 characters",
-            })
-        }
-
         const existingEmail = await prisma.patient.findUnique({
             where: {
-                email: email,
+                email,
             },
         });
 
@@ -54,7 +21,7 @@ export const PatientRegister = async (req, res) => {
 
         const existingPhone = await prisma.patient.findUnique({
             where: {
-                phone: phone,
+                phone,
             },
         });
 
@@ -67,12 +34,12 @@ export const PatientRegister = async (req, res) => {
 
         const hashedPassword = await bcrypt.hash(password, 10);
 
-        const patient = await prisma.patient.create({
+        await prisma.patient.create({
             data: {
-                firstName: firstName.trim(),
-                lastName: lastName.trim(),
-                email: email.trim(),
-                phone: phone.trim(),
+                firstName,
+                lastName,
+                email,
+                phone,
                 password: hashedPassword,
             },
         });
@@ -80,27 +47,51 @@ export const PatientRegister = async (req, res) => {
         return res.status(201).json({
             success: true,
             message: "Patient registered successfully",
-            data: {
-                id: patient.id,
-                firstName: patient.firstName,
-                lastName: patient.lastName,
-                email: patient.email,
-                phone: patient.phone,
+        });
+
+
+    } catch (error) {
+        return ErrorHandler(error, req, res);
+    }
+
+};
+
+export const PatientLogin = async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        const patient = await prisma.patient.findUnique({
+            where: {
+                email,
             },
         });
-    } catch (error) {
-        console.error(error);
 
-        if (error.code == "P2002") {
-            return res.status(409).json({
+        if (!patient) {
+            return res.status(401).json({
                 success: false,
-                message: "Email or phone number already exists",
+                message: "Invalid email or password",
             });
         }
 
-        return res.status(500).json({
-            success: false,
-            error: "Internal Server Error!",
+        const passwordMatch = await bcrypt.compare(password, patient.password);
+
+        if (!passwordMatch) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid email or password",
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Patient logged in successfully",
         });
+
+
+    } catch (error) {
+        return ErrorHandler(error, req, res);
     }
+    
 };
+
+
