@@ -1,3 +1,5 @@
+import { getPatientSession } from "@/lib/patient-session";
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:9000";
 
 export class BackendError extends Error {
@@ -8,13 +10,21 @@ export class BackendError extends Error {
   }
 }
 
-export async function backendApi(path, body) {
+export async function backendApi(path, body, { method = "POST", auth = false } = {}) {
+  const headers = { "Content-Type": "application/json" };
+
+  if (auth) {
+    const token = getPatientSession()?.accessToken;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+
   let res;
   try {
     res = await fetch(`${API_URL}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      method,
+      headers,
+      credentials: "include",
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
     });
   } catch {
     throw new BackendError("Cannot reach the server. Is the backend running on port 9000?", 0);
@@ -28,3 +38,8 @@ export async function backendApi(path, body) {
 
 export const patientRegister = (body) => backendApi("/api/v1/patient/register", body);
 export const patientLogin = (body) => backendApi("/api/v1/patient/login", body);
+export const patientRefreshToken = () => backendApi("/api/v1/patient/refresh-token");
+export const patientLogout = () => backendApi("/api/v1/patient/logout");
+export const getPatientProfile = () => backendApi("/api/v1/patient/profile", undefined, { method: "GET", auth: true });
+export const updatePatientProfile = (body) => backendApi("/api/v1/patient/profile", body, { method: "PUT", auth: true });
+export const changePatientPassword = (body) => backendApi("/api/v1/patient/password", body, { method: "PUT", auth: true });

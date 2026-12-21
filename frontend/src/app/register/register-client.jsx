@@ -102,12 +102,15 @@ function RegisterFlow({ next }) {
         phone: v.phone,
         password: v.password,
       });
-      await patientLogin({ phone: v.phone, password: v.password });
+      const login = await patientLogin({ phone: v.phone, password: v.password });
+      const patient = login.data ?? {};
       signInPatient({
-        phone: res.phone || v.phone,
-        email: res.email || v.email,
-        fullName: [res.firstName || v.firstName, res.lastName || v.lastName].join(" "),
-        language: lang,
+        id: patient.id,
+        phone: patient.phone || res.phone || v.phone,
+        email: patient.email || res.email || v.email,
+        fullName: [patient.firstName || res.firstName || v.firstName, patient.lastName || res.lastName || v.lastName].join(" "),
+        language: patient.language || lang,
+        accessToken: login.accessToken,
       });
       toast.success(t("register.welcome", { name: v.firstName }));
       router.replace(next ?? "/dashboard");

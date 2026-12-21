@@ -144,11 +144,14 @@ function PatientFlow({ next }) {
     setFormErr(undefined);
     try {
       const res = await patientLogin({ phone: v.phone, password: v.password });
+      const patient = res.data ?? res;
       signInPatient({
-        phone: res.phone || v.phone,
-        email: res.email,
-        fullName: [res.firstName, res.lastName].filter(Boolean).join(" ") || v.phone,
-        language: "en",
+        id: patient.id,
+        phone: patient.phone || v.phone,
+        email: patient.email,
+        fullName: [patient.firstName, patient.lastName].filter(Boolean).join(" ") || v.phone,
+        language: patient.language || "en",
+        accessToken: res.accessToken,
       });
       router.replace(next ?? "/dashboard");
       router.refresh();

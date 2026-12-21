@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useQueryClient } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
 import { clearPatientSession, getPatientSession, setPatientSession } from "@/lib/patient-session";
+import { patientLogout, patientRefreshToken } from "@/lib/backend";
 
 const AuthContext = createContext({ user: null, roles: [], profile: null, loading: true });
 
@@ -55,11 +56,38 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const session = getPatientSession();
     if (session?.phone) {
-      queueMicrotask(() => {
-        applyPatient(session);
-        setLoading(false);
-      });
-      return;
+      let active = true;
+      patientRefreshToken()
+        .then((res) => {
+          if (!active) return;
+          const patient = res.data ?? {};
+          applyPatient({
+            ...session,
+            id: patient.id ?? session.id,
+            phone: patient.phone || session.phone,
+            email: patient.email ?? session.email,
+            fullName: [patient.firstName, patient.lastName].filter(Boolean).join(" ") || session.fullName,
+            language: patient.language || session.language || "en",
+            accessToken: res.accessToken || session.accessToken,
+          });
+        })
+        .catch((err) => {
+          if (!active) return;
+          if (err.status === 401) {
+            clearPatientSession();
+            setUser(null);
+            setRoles([]);
+            setProfile(null);
+            return;
+          }
+          applyPatient(session);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+      return () => {
+        active = false;
+      };
     }
 
     const sb = getSupabase();
@@ -86,6 +114,13 @@ export function AuthProvider({ children }) {
   }, [applyPatient, loadExtras, qc]);
 
   const signOut = useCallback(async () => {
+    if (getPatientSession()?.phone) {
+      try {
+        await patientLogout();
+      } catch {
+        // Clear the local session even if the server cannot be reached.
+      }
+    }
     clearPatientSession();
     await getSupabase().auth.signOut();
     qc.clear();

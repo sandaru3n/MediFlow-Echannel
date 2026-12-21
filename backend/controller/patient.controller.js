@@ -17,6 +17,7 @@ const patientDetails = (patient) => ({
     lastName: patient.lastName,
     email: patient.email,
     phone: patient.phone,
+    language: patient.language,
 });
 
 const clearRefreshCookie = (res) => {
@@ -188,6 +189,138 @@ export const verifyRefreshToken = async (req, res) => {
             success: false,
             message: "Unauthorized",
         });
+    }
+};
+
+export const GetPatientProfile = async (req, res) => {
+    try {
+        const patient = await prisma.patient.findUnique({
+            where: {
+                id: req.patient.id,
+            },
+        });
+
+        if (!patient) {
+            return res.status(404).json({
+                success: false,
+                message: "Patient not found",
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Patient profile fetched successfully",
+            data: patientDetails(patient),
+        });
+    } catch (error) {
+        return ErrorHandler(error, req, res);
+    }
+};
+
+export const UpdatePatientProfile = async (req, res) => {
+    try {
+        const { firstName, lastName, email, language } = req.body;
+        const id = req.patient.id;
+
+        if (email) {
+            const existingEmail = await prisma.patient.findFirst({
+                where: {
+                    email,
+                    NOT: { id },
+                },
+            });
+
+            if (existingEmail) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Email already exists",
+                });
+            }
+        }
+
+        let phone;
+        if (req.body.phone !== undefined) {
+            phone = normalizePhone(req.body.phone);
+
+            const existingPhone = await prisma.patient.findFirst({
+                where: {
+                    phone,
+                    NOT: { id },
+                },
+            });
+
+            if (existingPhone) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Phone number already exists",
+                });
+            }
+        }
+
+        const patient = await prisma.patient.update({
+            where: { id: id },
+            data: {
+                firstName,
+                lastName,
+                email,
+                phone,
+                language,
+            },
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Patient profile updated successfully",
+            data: patientDetails(patient),
+        });
+    } catch (error) {
+        return ErrorHandler(error, req, res);
+    }
+};
+
+export const ChangePatientPassword = async (req, res) => {
+    try {
+        const { currentPassword, newPassword } = req.body;
+
+        const patient = await prisma.patient.findUnique({
+            where: {
+                id: req.patient.id,
+            },
+        });
+
+        if (!patient) {
+            return res.status(404).json({
+                success: false,
+                message: "Patient not found",
+            });
+        }
+
+        const passwordMatch = await bcrypt.compare(currentPassword, patient.password);
+
+        if (!passwordMatch) {
+            return res.status(400).json({
+                success: false,
+                message: "Current password is incorrect",
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+        await prisma.patient.update({
+            where: {
+                id: patient.id,
+            },
+            data: {
+                password: hashedPassword,
+            },
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Password changed successfully",
+        });
+    } catch (error) {
+        return ErrorHandler(error, req, res);
     }
 };
 

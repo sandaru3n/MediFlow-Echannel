@@ -26,6 +26,7 @@ model Patient {
   email     String   @unique
   phone     String   @unique
   password  String
+  language  String   @default("en")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
