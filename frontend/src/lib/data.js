@@ -3,6 +3,17 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
+import {
+  getDoctor,
+  getDoctorAvailability,
+  getDoctorSlots,
+  getDoctors,
+  getHospitals,
+  getNextSlots,
+  getPatientAppointments,
+  getSpecialties,
+} from "@/lib/backend";
+import { getPatientSession } from "@/lib/patient-session";
 import { addDays, todayLK } from "@/lib/utils";
 
 const unwrap = ({ data, error }) => {
@@ -37,28 +48,35 @@ export const keys = {
 export const useSpecialties = () =>
   useQuery({
     queryKey: keys.specialties,
-    queryFn: async () => unwrap(await getSupabase().from("specialties").select("id, name_en, name_si, name_ta").order("name_en")),
+    queryFn: async () => (await getSpecialties()).data,
     staleTime: 5 * 60_000,
   });
 
 export const useHospitals = () =>
   useQuery({
     queryKey: keys.hospitals,
-    queryFn: async () => unwrap(await getSupabase().from("hospitals").select("id, name, district, address").order("name")),
+    queryFn: async () => (await getHospitals()).data,
     staleTime: 5 * 60_000,
   });
 
 export const useDoctors = () =>
   useQuery({
     queryKey: keys.doctors,
-    queryFn: async () => unwrap(await getSupabase().from("doctors").select(DOCTOR_FIELDS).eq("active", true).order("name")),
+    queryFn: async () => (await getDoctors()).data,
   });
 
 export const useDoctor = (id) =>
   useQuery({
     queryKey: keys.doctor(id),
     enabled: !!id,
-    queryFn: async () => unwrap(await getSupabase().from("doctors").select(DOCTOR_FIELDS).eq("id", id).eq("active", true).maybeSingle()),
+    queryFn: async () => {
+      try {
+        return (await getDoctor(id)).data;
+      } catch (err) {
+        if (err.status === 404) return null;
+        throw err;
+      }
+    },
   });
 
 /** Map doctor_id -> first available slot (ISO). With a date, only slots on that date count. */
@@ -66,7 +84,7 @@ export const useNextSlots = (date) =>
   useQuery({
     queryKey: keys.nextSlots(date),
     queryFn: async () => {
-      const rows = unwrap(await getSupabase().rpc("doctor_next_slots", { p_from: date || null, p_days: date ? 0 : 30 }));
+      const rows = (await getNextSlots(date)).data ?? [];
       return Object.fromEntries(rows.map((r) => [r.doctor_id, r.next_slot]));
     },
   });
@@ -77,9 +95,7 @@ export function useBookableDates(doctorId) {
     queryKey: ["availability-days", doctorId],
     enabled: !!doctorId,
     queryFn: async () => {
-      const { data, error } = await getSupabase().from("availability").select("weekday").eq("doctor_id", doctorId);
-      if (error) throw error;
-      return [...new Set(data.map((r) => r.weekday))];
+      return (await getDoctorAvailability(doctorId)).data ?? [];
     },
   });
   const dates = useMemo(() => {
@@ -99,7 +115,7 @@ export const useSlots = (doctorId, date) =>
   useQuery({
     queryKey: keys.slots(doctorId, date),
     enabled: !!doctorId && !!date,
-    queryFn: async () => unwrap(await getSupabase().rpc("get_doctor_slots", { p_doctor: doctorId, p_date: date })),
+    queryFn: async () => (await getDoctorSlots(doctorId, date)).data ?? [],
     refetchInterval: 60_000,
   });
 
@@ -110,8 +126,10 @@ export const useMyAppointments = (userId) =>
   useQuery({
     queryKey: [...keys.myAppointments, userId],
     enabled: !!userId,
-    queryFn: async () =>
-      unwrap(await getSupabase().from("appointments").select(APPOINTMENT_FIELDS).eq("patient_id", userId).order("slot_start", { ascending: true })),
+    queryFn: async () => {
+      if (getPatientSession()?.phone) return (await getPatientAppointments()).data ?? [];
+      return unwrap(await getSupabase().from("appointments").select(APPOINTMENT_FIELDS).eq("patient_id", userId).order("slot_start", { ascending: true }));
+    },
   });
 
 export const useMyReports = (userId) =>

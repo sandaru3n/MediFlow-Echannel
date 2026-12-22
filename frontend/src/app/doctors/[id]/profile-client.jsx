@@ -14,6 +14,8 @@ import { DateStrip, SlotGrid, doctorPhoto } from "@/components/doctor-bits";
 import { useBookableDates, useDoctor, useSlots, keys } from "@/lib/data";
 import { useAuth } from "@/lib/auth";
 import { api, errorText } from "@/lib/api";
+import { createAppointment } from "@/lib/backend";
+import { getPatientSession } from "@/lib/patient-session";
 import { bookingFormSchema } from "@/lib/validation";
 import { useT } from "@/i18n";
 import { dateLK, fmtDate, fmtDateTime, fmtTime, lkr, specName } from "@/lib/utils";
@@ -234,7 +236,9 @@ function BookingForm({ doctor, slot, profile, onBooked, onSlotLost }) {
   const onSubmit = async (v) => {
     setFormErr(undefined);
     try {
-      const res = await api("/api/appointments", { body: { doctorId: doctor.id, slotStart: slot, ...v } });
+      const res = getPatientSession()?.phone
+        ? await createAppointment({ doctorId: doctor.id, slotStart: slot, ...v })
+        : await api("/api/appointments", { body: { doctorId: doctor.id, slotStart: slot, ...v } });
       qc.invalidateQueries({ queryKey: keys.myAppointments });
       qc.invalidateQueries({ queryKey: ["next-slots"] });
       qc.invalidateQueries({ queryKey: ["slots", doctor.id] });

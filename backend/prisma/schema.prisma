@@ -29,4 +29,82 @@ model Patient {
   language  String   @default("en")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  appointments Appointment[]
+}
+
+model Specialty {
+  id      String   @id
+  nameEn  String
+  nameSi  String
+  nameTa  String
+  doctors Doctor[]
+}
+
+model Hospital {
+  id       String   @id
+  name     String
+  district String
+  address  String?
+  doctors  Doctor[]
+}
+
+model Doctor {
+  id              String        @id
+  name            String
+  specialtyId     String
+  hospitalId      String
+  experienceYears Int           @default(0)
+  fee             Int           @default(0)
+  bio             String?       @db.Text
+  photoUrl        String?
+  active          Boolean       @default(true)
+  specialty       Specialty     @relation(fields: [specialtyId], references: [id])
+  hospital        Hospital      @relation(fields: [hospitalId], references: [id])
+  availability    Availability[]
+  blockedDates    BlockedDate[]
+  appointments    Appointment[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model Availability {
+  id          String @id
+  doctorId    String
+  weekday     Int
+  startTime   String
+  endTime     String
+  slotMinutes Int    @default(15)
+  doctor      Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+}
+
+model BlockedDate {
+  id        String  @id
+  doctorId  String
+  blockedOn String
+  reason    String?
+  doctor    Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@unique([doctorId, blockedOn])
+}
+
+model Appointment {
+  id           String   @id
+  reference    String   @unique
+  doctorId     String
+  patientId    Int?
+  patientName  String
+  patientPhone String
+  patientEmail String?
+  slotStart    DateTime
+  slotEnd      DateTime
+  status       String   @default("booked")
+  notes        String?  @db.Text
+  bookedKey    String?  @unique
+  doctor       Doctor   @relation(fields: [doctorId], references: [id])
+  patient      Patient? @relation(fields: [patientId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([doctorId, slotStart])
+  @@index([patientId])
 }

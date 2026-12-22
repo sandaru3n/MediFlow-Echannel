@@ -13,6 +13,8 @@ import { useT } from "@/i18n";
 import { ApiError, api, errorText } from "@/lib/api";
 import { openReport, useBookableDates, useSlots } from "@/lib/data";
 import { appointmentActionSchema } from "@/lib/validation";
+import { cancelAppointment, rescheduleAppointment } from "@/lib/backend";
+import { getPatientSession } from "@/lib/patient-session";
 import { dateLK, fmtDate, fmtDateTime, specName } from "@/lib/utils";
 
 export function useAppointmentAction() {
@@ -20,7 +22,12 @@ export function useAppointmentAction() {
   return async (id, body) => {
     const action = appointmentActionSchema.safeParse(body);
     if (!z.string().uuid().safeParse(id).success || !action.success) throw new ApiError("invalid_input", 400);
-    await api(`/api/appointments/${id}`, { method: "PATCH", body: action.data });
+    if (getPatientSession()?.phone && action.data.action !== "complete") {
+      if (action.data.action === "cancel") await cancelAppointment(id);
+      else await rescheduleAppointment(id, action.data.slotStart);
+    } else {
+      await api(`/api/appointments/${id}`, { method: "PATCH", body: action.data });
+    }
     qc.invalidateQueries();
   };
 }
