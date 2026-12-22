@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -13,8 +13,9 @@ import { AppointmentCard, CancelDialog, ReportsTable, RescheduleDialog } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/lib/auth";
 import { useMyAppointments, useMyReports, useNow } from "@/lib/data";
-import { profileSchema } from "@/lib/validation";
-import { getSupabase } from "@/integrations/supabase/client";
+import { changePasswordSchema, patientProfileSchema } from "@/lib/validation";
+import { changePatientPassword, getPatientProfile, updatePatientProfile } from "@/lib/backend";
+import { getPatientSession } from "@/lib/patient-session";
 import { useT, LANGS } from "@/i18n";
 import { fmtDateTime, specName } from "@/lib/utils";
 
@@ -143,34 +144,113 @@ function Appointments({ upcoming, past, appts }) {
   );
 }
 
+function syncPatientSession(patient, signInPatient) {
+  const session = getPatientSession() ?? {};
+  signInPatient({
+    ...session,
+    id: patient.id ?? session.id,
+    phone: patient.phone || session.phone,
+    email: patient.email ?? session.email,
+    fullName: [patient.firstName, patient.lastName].filter(Boolean).join(" ") || session.fullName,
+    language: patient.language || session.language || "en",
+  });
+}
+
 function Profile() {
   const { t, setLang } = useT();
-  const { user, profile, refresh } = useAuth();
+  const { signInPatient } = useAuth();
+  const [patient, setPatient] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState();
+  const [reload, setReload] = useState(0);
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm({
-    resolver: zodResolver(profileSchema),
-    defaultValues: { full_name: profile?.full_name ?? "", language: profile?.language ?? "en" },
+    resolver: zodResolver(patientProfileSchema),
+    defaultValues: { firstName: "", lastName: "", language: "en" },
   });
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(undefined);
+    getPatientProfile()
+      .then((res) => {
+        if (!active) return;
+        const data = res.data ?? {};
+        setPatient(data);
+        reset({
+          firstName: data.firstName ?? "",
+          lastName: data.lastName ?? "",
+          language: data.language || "en",
+        });
+        syncPatientSession(data, signInPatient);
+      })
+      .catch((err) => {
+        if (active) setLoadError(err.message || t("common.errorGeneric"));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reload, reset, signInPatient, t]);
+
   const onSubmit = async (v) => {
-    const { error } = await getSupabase().from("profiles").update(v).eq("id", user.id);
-    if (error) return toast.error(t("common.errorGeneric"));
-    setLang(v.language);
-    await refresh();
-    toast.success(t("dash.profileSaved"));
+    try {
+      const res = await updatePatientProfile({
+        firstName: v.firstName,
+        lastName: v.lastName,
+        language: v.language,
+      });
+      const data = res.data ?? {};
+      setPatient(data);
+      syncPatientSession(data, signInPatient);
+      setLang(v.language);
+      toast.success(t("dash.profileSaved"));
+    } catch (err) {
+      toast.error(err.message || t("common.errorGeneric"));
+    }
   };
+
+  if (loading) {
+    return (
+      <>
+        <PageHeader title={t("dash.profile")} />
+        <Skeleton className="h-72 max-w-xl" />
+      </>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <>
+        <PageHeader title={t("dash.profile")} />
+        <ErrorState message={loadError} onRetry={() => setReload((n) => n + 1)} retryLabel={t("common.tryAgain")} />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader title={t("dash.profile")} />
       <Card className="max-w-xl p-6">
         <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <Field id="p-name" label={t("dash.fullName")} error={errors.full_name && t(errors.full_name.message)}>
-            <Input id="p-name" autoComplete="name" invalid={!!errors.full_name} {...register("full_name")} />
+          <Field id="p-first" label={t("register.firstName")} error={errors.firstName && t(errors.firstName.message)}>
+            <Input id="p-first" autoComplete="given-name" invalid={!!errors.firstName} {...register("firstName")} />
           </Field>
-          <Field id="p-contact" label={profile?.phone ? t("dash.phone") : t("common.email")}>
-            <Input id="p-contact" value={profile?.phone ?? profile?.email ?? ""} readOnly disabled />
+          <Field id="p-last" label={t("register.lastName")} error={errors.lastName && t(errors.lastName.message)}>
+            <Input id="p-last" autoComplete="family-name" invalid={!!errors.lastName} {...register("lastName")} />
+          </Field>
+          <Field id="p-email" label={t("common.email")}>
+            <Input id="p-email" value={patient?.email ?? ""} readOnly disabled />
+          </Field>
+          <Field id="p-contact" label={t("dash.phone")}>
+            <Input id="p-contact" value={patient?.phone ?? ""} readOnly disabled />
           </Field>
           <Field id="p-lang" label={t("dash.language")}>
             <Select id="p-lang" {...register("language")}>
@@ -180,6 +260,51 @@ function Profile() {
           <Button type="submit" loading={isSubmitting}>{t("dash.saveProfile")}</Button>
         </form>
       </Card>
+      <ChangePassword />
     </>
+  );
+}
+
+function ChangePassword() {
+  const { t } = useT();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm({
+    resolver: zodResolver(changePasswordSchema),
+    defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
+  });
+
+  const onSubmit = async (v) => {
+    try {
+      await changePatientPassword({
+        currentPassword: v.currentPassword,
+        newPassword: v.newPassword,
+      });
+      reset();
+      toast.success(t("dash.passwordChanged"));
+    } catch (err) {
+      toast.error(err.message || t("common.errorGeneric"));
+    }
+  };
+
+  return (
+    <Card className="max-w-xl p-6">
+      <h2 className="mb-4 text-lg font-bold">{t("dash.changePassword")}</h2>
+      <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <Field id="p-current-password" label={t("dash.currentPassword")} error={errors.currentPassword && t(errors.currentPassword.message)}>
+          <Input id="p-current-password" type="password" autoComplete="current-password" invalid={!!errors.currentPassword} {...register("currentPassword")} />
+        </Field>
+        <Field id="p-new-password" label={t("dash.newPassword")} error={errors.newPassword && t(errors.newPassword.message)}>
+          <Input id="p-new-password" type="password" autoComplete="new-password" invalid={!!errors.newPassword} {...register("newPassword")} />
+        </Field>
+        <Field id="p-confirm-password" label={t("dash.confirmPassword")} error={errors.confirmPassword && t(errors.confirmPassword.message)}>
+          <Input id="p-confirm-password" type="password" autoComplete="new-password" invalid={!!errors.confirmPassword} {...register("confirmPassword")} />
+        </Field>
+        <Button type="submit" loading={isSubmitting}>{t("dash.changePassword")}</Button>
+      </form>
+    </Card>
   );
 }

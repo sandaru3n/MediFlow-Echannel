@@ -152,6 +152,23 @@ export const profileSchema = z.object({
   language: z.enum(["en", "si", "ta"]),
 });
 
+export const patientProfileSchema = z.object({
+  firstName: nameSchema,
+  lastName: nameSchema,
+  language: z.enum(["en", "si", "ta"]),
+});
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "validation.required"),
+    newPassword: z.string().min(6, "validation.passwordShort").max(72, "validation.password"),
+    confirmPassword: z.string().min(1, "validation.required"),
+  })
+  .refine((v) => v.newPassword === v.confirmPassword, {
+    message: "dash.passwordMismatch",
+    path: ["confirmPassword"],
+  });
+
 const intField = (min, max) =>
   z.coerce.number({ message: "validation.number" }).int("validation.number").min(min, "validation.number").max(max, "validation.number");
 

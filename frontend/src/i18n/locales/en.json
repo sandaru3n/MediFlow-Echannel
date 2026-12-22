@@ -314,6 +314,12 @@
     "language": "Preferred language",
     "saveProfile": "Save profile",
     "profileSaved": "Profile saved",
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm new password",
+    "passwordChanged": "Password changed",
+    "passwordMismatch": "Passwords do not match",
     "signInNeeded": "Please sign in to continue.",
     "noAccess": "You don't have access to this page.",
     "goHome": "Go to home"

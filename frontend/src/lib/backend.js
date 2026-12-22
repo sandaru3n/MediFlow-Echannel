@@ -1,4 +1,4 @@
-import { getPatientSession } from "@/lib/patient-session";
+import { getPatientSession, setPatientSession } from "@/lib/patient-session";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:9000";
 
@@ -40,6 +40,23 @@ export const patientRegister = (body) => backendApi("/api/v1/patient/register", 
 export const patientLogin = (body) => backendApi("/api/v1/patient/login", body);
 export const patientRefreshToken = () => backendApi("/api/v1/patient/refresh-token");
 export const patientLogout = () => backendApi("/api/v1/patient/logout");
-export const getPatientProfile = () => backendApi("/api/v1/patient/profile", undefined, { method: "GET", auth: true });
-export const updatePatientProfile = (body) => backendApi("/api/v1/patient/profile", body, { method: "PUT", auth: true });
-export const changePatientPassword = (body) => backendApi("/api/v1/patient/password", body, { method: "PUT", auth: true });
+async function withFreshToken(request) {
+  try {
+    return await request();
+  } catch (err) {
+    if (err.status !== 401) throw err;
+    const refreshed = await patientRefreshToken();
+    const session = getPatientSession();
+    if (session && refreshed.accessToken) {
+      setPatientSession({ ...session, accessToken: refreshed.accessToken });
+    }
+    return request();
+  }
+}
+
+export const getPatientProfile = () =>
+  withFreshToken(() => backendApi("/api/v1/patient/profile", undefined, { method: "GET", auth: true }));
+export const updatePatientProfile = (body) =>
+  withFreshToken(() => backendApi("/api/v1/patient/profile", body, { method: "PUT", auth: true }));
+export const changePatientPassword = (body) =>
+  withFreshToken(() => backendApi("/api/v1/patient/password", body, { method: "PUT", auth: true }));

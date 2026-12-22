@@ -314,6 +314,12 @@
     "language": "කැමති භාෂාව",
     "saveProfile": "පැතිකඩ සුරකින්න",
     "profileSaved": "පැතිකඩ සුරකින ලදී",
+    "changePassword": "මුරපදය වෙනස් කරන්න",
+    "currentPassword": "වත්මන් මුරපදය",
+    "newPassword": "නව මුරපදය",
+    "confirmPassword": "නව මුරපදය තහවුරු කරන්න",
+    "passwordChanged": "මුරපදය වෙනස් කරන ලදී",
+    "passwordMismatch": "මුරපද නොගැලපේ",
     "signInNeeded": "ඉදිරියට යාමට කරුණාකර පිවිසෙන්න.",
     "noAccess": "මෙම පිටුවට ඔබට ප්‍රවේශය නැත.",
     "goHome": "මුල් පිටුවට යන්න"
