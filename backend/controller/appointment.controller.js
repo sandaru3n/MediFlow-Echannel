@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { prisma } from "../lib/prisma.js";
 import { ErrorHandler } from "../middlewares/Errorhandler.js";
 import { normalizePhone } from "../utils/phone.js";
-import { availableSlotEnd, bookedKeyFor, formatLK } from "../utils/slots.js";
+import { addDays, availableSlotEnd, bookedKeyFor, formatLK, todayLK } from "../utils/slots.js";
 
 const formatAppointment = (appointment) => ({
     id: appointment.id,
@@ -33,6 +33,18 @@ const formatAppointment = (appointment) => ({
                 : null,
         }
         : null,
+})
+
+const formatDoctorAppointment = (appointment) => ({
+    id: appointment.id,
+    reference: appointment.reference,
+    slot_start: formatLK(appointment.slotStart),
+    slot_end: formatLK(appointment.slotEnd),
+    status: appointment.status,
+    notes: appointment.notes,
+    patient_name: appointment.patientName,
+    patient_phone: appointment.patientPhone,
+    patient_email: appointment.patientEmail,
 })
 
 export const CreateAppointment = async (req, res) => {
@@ -72,7 +84,7 @@ export const CreateAppointment = async (req, res) => {
             const appointments = await tx.appointment.findMany({
                 where: {
                     doctorId: doctorId,
-                    status: "booked",
+                    NOT: { status: "cancelled" },
                 },
             })
 
@@ -296,7 +308,7 @@ export const RescheduleAppointment = async (req, res) => {
             const bookedAppointments = await tx.appointment.findMany({
                 where: {
                     doctorId: appointment.doctorId,
-                    status: "booked",
+                    NOT: { status: "cancelled" },
                 },
             })
 
@@ -362,6 +374,167 @@ export const RescheduleAppointment = async (req, res) => {
                 code: "slot_unavailable",
             });
         }
+        return ErrorHandler(error, req, res)
+    }
+}
+
+export const GetDoctorAppointments = async (req, res) => {
+    try {
+        const doctor = await prisma.doctor.findUnique({
+            where: {
+                staffId: req.staff.id,
+            },
+        })
+
+        if (!doctor) {
+            return res.status(404).json({
+                success: false,
+                message: "Doctor profile not found",
+                code: "not_found",
+            })
+        }
+
+        const from = new Date(addDays(todayLK(), -30) + "T00:00:00+05:30")
+
+        const appointments = await prisma.appointment.findMany({
+            where: {
+                doctorId: doctor.id,
+                slotStart: {
+                    gte: from,
+                },
+            },
+            orderBy: {
+                slotStart: "asc",
+            },
+        })
+
+        return res.status(200).json({
+            success: true,
+            message: "Appointments fetched successfully",
+            data: appointments.map(formatDoctorAppointment),
+        })
+    } catch (error) {
+        return ErrorHandler(error, req, res)
+    }
+}
+
+export const CompleteAppointment = async (req, res) => {
+    try {
+        const { id } = req.params
+
+        const doctor = await prisma.doctor.findUnique({
+            where: {
+                staffId: req.staff.id,
+            },
+        })
+
+        if (!doctor) {
+            return res.status(404).json({
+                success: false,
+                message: "Doctor profile not found",
+                code: "not_found",
+            })
+        }
+
+        const appointment = await prisma.appointment.findFirst({
+            where: {
+                id: id,
+                doctorId: doctor.id,
+            },
+        })
+
+        if (!appointment) {
+            return res.status(404).json({
+                success: false,
+                message: "Appointment not found",
+                code: "not_found",
+            })
+        }
+
+        if (appointment.status != "booked") {
+            return res.status(409).json({
+                success: false,
+                message: "This appointment can no longer be changed.",
+                code: "not_allowed",
+            })
+        }
+
+        const data = await prisma.appointment.update({
+            where: {
+                id: id,
+            },
+            data: {
+                status: "completed",
+            },
+        })
+
+        return res.status(200).json({
+            success: true,
+            message: "Appointment completed successfully",
+            data: formatDoctorAppointment(data),
+        })
+    } catch (error) {
+        return ErrorHandler(error, req, res)
+    }
+}
+
+export const CancelDoctorAppointment = async (req, res) => {
+    try {
+        const { id } = req.params
+
+        const doctor = await prisma.doctor.findUnique({
+            where: {
+                staffId: req.staff.id,
+            },
+        })
+
+        if (!doctor) {
+            return res.status(404).json({
+                success: false,
+                message: "Doctor profile not found",
+                code: "not_found",
+            })
+        }
+
+        const appointment = await prisma.appointment.findFirst({
+            where: {
+                id: id,
+                doctorId: doctor.id,
+            },
+        })
+
+        if (!appointment) {
+            return res.status(404).json({
+                success: false,
+                message: "Appointment not found",
+                code: "not_found",
+            })
+        }
+
+        if (appointment.status != "booked") {
+            return res.status(409).json({
+                success: false,
+                message: "This appointment can no longer be changed.",
+                code: "not_allowed",
+            })
+        }
+
+        const data = await prisma.appointment.update({
+            where: {
+                id: id,
+            },
+            data: {
+                status: "cancelled",
+                bookedKey: null,
+            },
+        })
+
+        return res.status(200).json({
+            success: true,
+            message: "Appointment cancelled successfully",
+            data: formatDoctorAppointment(data),
+        })
+    } catch (error) {
         return ErrorHandler(error, req, res)
     }
 }

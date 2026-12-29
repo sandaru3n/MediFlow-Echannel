@@ -10,7 +10,7 @@ const formatDoctor = (doctor) => ({
     bio: doctor.bio,
     photo_url: doctor.photoUrl,
     active: doctor.active,
-    user_id: null,
+    user_id: doctor.staffId,
     specialty: doctor.specialty
         ? {
             id: doctor.specialty.id,
@@ -86,6 +86,36 @@ export const GetDoctorById = async (req, res) => {
     }
 }
 
+export const GetDoctorProfile = async (req, res) => {
+    try {
+        const doctor = await prisma.doctor.findUnique({
+            where: {
+                staffId: req.staff.id,
+            },
+            include: {
+                specialty: true,
+                hospital: true,
+            },
+        })
+
+        if (!doctor) {
+            return res.status(404).json({
+                success: false,
+                message: "Doctor profile not found",
+                code: "not_found",
+            })
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Doctor profile fetched successfully",
+            data: formatDoctor(doctor),
+        })
+    } catch (error) {
+        return ErrorHandler(error, req, res)
+    }
+}
+
 export const GetDoctorAvailability = async (req, res) => {
     try {
         const { id } = req.params
@@ -147,7 +177,7 @@ export const GetAvailableSlots = async (req, res) => {
         const appointments = await prisma.appointment.findMany({
             where: {
                 doctorId: id,
-                status: "booked",
+                NOT: { status: "cancelled" },
             },
         })
 
@@ -184,7 +214,7 @@ export const GetNextSlots = async (req, res) => {
         const blockedDates = await prisma.blockedDate.findMany()
         const appointments = await prisma.appointment.findMany({
             where: {
-                status: "booked",
+                NOT: { status: "cancelled" },
             },
         })
 

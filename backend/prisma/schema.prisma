@@ -48,11 +48,24 @@ model Hospital {
   doctors  Doctor[]
 }
 
+model Staff {
+  id        Int      @id @default(autoincrement())
+  firstName String
+  lastName  String
+  email     String   @unique
+  password  String
+  role      String
+  doctor    Doctor?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model Doctor {
   id              String        @id
   name            String
   specialtyId     String
   hospitalId      String
+  staffId         Int?          @unique
   experienceYears Int           @default(0)
   fee             Int           @default(0)
   bio             String?       @db.Text
@@ -60,6 +73,7 @@ model Doctor {
   active          Boolean       @default(true)
   specialty       Specialty     @relation(fields: [specialtyId], references: [id])
   hospital        Hospital      @relation(fields: [hospitalId], references: [id])
+  staff           Staff?        @relation(fields: [staffId], references: [id], onDelete: SetNull)
   availability    Availability[]
   blockedDates    BlockedDate[]
   appointments    Appointment[]

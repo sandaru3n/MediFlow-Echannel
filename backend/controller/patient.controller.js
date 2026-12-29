@@ -152,7 +152,7 @@ export const verifyRefreshToken = async (req, res) => {
         const decode = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
         const id = decode.id;
 
-        if (!id) {
+        if (!id || decode.role) {
             clearRefreshCookie(res);
             return res.status(401).json({
                 success: false,

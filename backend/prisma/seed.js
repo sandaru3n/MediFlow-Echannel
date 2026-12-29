@@ -1,3 +1,4 @@
+import bcrypt from "bcrypt";
 import { prisma } from "../lib/prisma.js";
 
 const id = (prefix, n) => `${prefix}-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -126,7 +127,45 @@ async function seed() {
   console.log(`Seeded ${specialties.length} specialties, ${hospitals.length} hospitals and ${doctors.length} doctors`);
 }
 
+async function seedStaff() {
+  const existing = await prisma.staff.count();
+  if (existing > 0) {
+    console.log("Staff already exist, skipping staff seed");
+    return;
+  }
+
+  const password = await bcrypt.hash("demo1234", 10);
+
+  const doctorStaff = await prisma.staff.create({
+    data: {
+      firstName: "Nimal",
+      lastName: "Perera",
+      email: "doctor@mediflow.lk",
+      password,
+      role: "doctor",
+    },
+  });
+
+  await prisma.staff.create({
+    data: {
+      firstName: "Demo",
+      lastName: "Administrator",
+      email: "admin@mediflow.lk",
+      password,
+      role: "admin",
+    },
+  });
+
+  await prisma.doctor.update({
+    where: { id: DOC(1) },
+    data: { staffId: doctorStaff.id },
+  });
+
+  console.log("Seeded doctor and admin staff accounts");
+}
+
 seed()
+  .then(seedStaff)
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;

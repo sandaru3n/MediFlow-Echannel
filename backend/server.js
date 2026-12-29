@@ -7,6 +7,9 @@ import DoctorRoute from "./routes/doctor.route.js";
 import SpecialtyRoute from "./routes/specialty.route.js";
 import HospitalRoute from "./routes/hospital.route.js";
 import AppointmentRoute from "./routes/appointment.route.js";
+import StaffRoute from "./routes/staff.route.js";
+import AvailabilityRoute from "./routes/availability.route.js";
+import BlockedDateRoute from "./routes/blockeddate.route.js";
 
 const app = express();
 
@@ -28,6 +31,9 @@ app.use("/api/v1/doctor", DoctorRoute);
 app.use("/api/v1/specialty", SpecialtyRoute);
 app.use("/api/v1/hospital", HospitalRoute);
 app.use("/api/v1/appointment", AppointmentRoute);
+app.use("/api/v1/staff", StaffRoute);
+app.use("/api/v1/availability", AvailabilityRoute);
+app.use("/api/v1/blockeddate", BlockedDateRoute);
 
 app.use(ErrorHandler);
 

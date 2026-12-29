@@ -24,6 +24,13 @@ export const ProtectRoute = async (req, res, next) => {
         const decode = jwt.verify(token, process.env.JWT_SECRET);
         const id = decode.id;
 
+        if (decode.role) {
+            return res.status(401).json({
+                success: false,
+                message: "Unauthorized",
+            });
+        }
+
         const patient = await prisma.patient.findUnique({
             where: {
                 id: parseInt(id),

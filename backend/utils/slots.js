@@ -86,7 +86,7 @@ export const doctorSlots = (doctor, availability, blockedDates, appointments, da
             } else {
                 for (let j = 0; j < appointments.length; j++) {
                     const ap = appointments[j];
-                    if (ap.status === "booked" && new Date(ap.slotStart).getTime() === startTime) {
+                    if (ap.status !== "cancelled" && new Date(ap.slotStart).getTime() === startTime) {
                         status = "booked";
                     }
                 }
